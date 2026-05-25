@@ -1,37 +1,69 @@
+import os
 from flask import Flask, render_template, request
 
 from modules.aritmatika import *
 from modules.logika import *
 from modules.transformasi import *
 
-
 app = Flask(__name__)
+
+# HISTORY GLOBAL
+history = []
 
 
 @app.route("/", methods=["GET", "POST"])
 def index():
 
     hasil = None
-    history = []
 
     if request.method == "POST":
 
-        angka1 = request.form.get("angka1", "")
-        angka2 = request.form.get("angka2", "")
+        # Hapus semua riwayat
+        if request.form.get("action") == "clear_history":
+            history.clear()
+            return render_template("index.html", hasil=None, history=history)
+
+        # Hapus satu item riwayat berdasarkan indeks
+        if request.form.get("action") == "delete_one":
+            try:
+                idx = int(request.form.get("delete_index", -1))
+                if 0 <= idx < len(history):
+                    history.pop(idx)
+            except (ValueError, IndexError):
+                pass
+            return render_template("index.html", hasil=None, history=history)
+
+        angka1_str = request.form.get("angka1", "")
+        angka2_str = request.form.get("angka2", "")
+
+        angka1 = angka1_str
+        angka2 = angka2_str
 
         # INPUT ANGKA 1
         if angka1 != "":
-            angka1 = float(angka1)
+            try:
+                val1 = float(angka1)
+                angka1 = int(val1) if val1.is_integer() else val1
+            except ValueError:
+                pass # Tetap sebagai string (contoh untuk Heksa)
         else:
             angka1 = 0
 
         # INPUT ANGKA 2
         if angka2 != "":
-            angka2 = float(angka2)
+            try:
+                val2 = float(angka2)
+                angka2 = int(val2) if val2.is_integer() else val2
+            except ValueError:
+                pass
         else:
             angka2 = 0
 
         operasi = request.form["operasi"]
+
+        # =========================
+        # ARITMATIKA
+        # =========================
 
         if operasi == "tambah":
             hasil = tambah(angka1, angka2)
@@ -63,59 +95,77 @@ def index():
         elif operasi == "fibonacci":
             hasil = fibonacci(angka1)
 
-        #Logika    
-        elif operasi == "and":
-            hasil = operasi_and(bool(angka1), bool(angka2))
+        # =========================
+        # LOGIKA
+        # =========================
 
-        elif operasi == "or":
-            hasil = operasi_or(bool(angka1), bool(angka2))
+        elif operasi in ["and", "or", "not", "xor", "nand", "nor"]:
 
-        elif operasi == "not":
-            hasil = operasi_not(bool(angka1))
+            # VALIDASI INPUT 0 DAN 1
 
-        elif operasi == "xor":
-            hasil = operasi_xor(bool(angka1), bool(angka2))
+            if angka1 not in [0, 1]:
 
-        elif operasi == "nand":
-            hasil = operasi_nand(bool(angka1), bool(angka2))
+                hasil = {
+                    "hasil": "Error",
+                    "rumus": "Logika",
+                    "langkah": "Input hanya boleh 0 atau 1"
+                }
 
-        elif operasi == "nor":
-            hasil = operasi_nor(bool(angka1), bool(angka2))
+            elif operasi != "not" and angka2 not in [0, 1]:
 
-        #Transformasi
-        elif operasi == "biner":
-            hasil = desimal_ke_biner(angka1)
+                hasil = {
+                    "hasil": "Error",
+                    "rumus": "Logika",
+                    "langkah": "Input hanya boleh 0 atau 1"
+                }
 
-        elif operasi == "oktal":
-            hasil = desimal_ke_oktal(angka1)
+            else:
 
-        elif operasi == "heksa":
-            hasil = desimal_ke_heksa(angka1)
+                if operasi == "and":
+                    hasil = operasi_and(bool(angka1), bool(angka2))
 
-        elif operasi == "desimal":
-            hasil = biner_ke_desimal(str(int(angka1)))
+                elif operasi == "or":
+                    hasil = operasi_or(bool(angka1), bool(angka2))
 
-        elif operasi == "celcius_ke_fahrenheit":
-            hasil = celcius_ke_fahrenheit(angka1)
+                elif operasi == "not":
+                    hasil = operasi_not(bool(angka1))
 
-        elif operasi == "celcius_ke_kelvin":
-            hasil = celcius_ke_kelvin(angka1)
+                elif operasi == "xor":
+                    hasil = operasi_xor(bool(angka1), bool(angka2))
 
-        elif operasi == "celcius_ke_reamur":
-            hasil = celcius_ke_reamur(angka1)
+                elif operasi == "nand":
+                    hasil = operasi_nand(bool(angka1), bool(angka2))
 
-        elif operasi == "idr_ke_usd":
-            hasil = idr_ke_usd(angka1)
+                elif operasi == "nor":
+                    hasil = operasi_nor(bool(angka1), bool(angka2))
 
-        elif operasi == "idr_ke_eur":
-            hasil = idr_ke_eur(angka1)
+        # =========================
+        # TRANSFORMASI FLEKSIBEL
+        # =========================
+        elif operasi.startswith("trans_"):
+            parts = operasi.split("_")
+            kategori = parts[1]
+            dari = parts[2]
+            ke = parts[4]
 
-        elif operasi == "idr_ke_sgd":
-            hasil = idr_ke_sgd(angka1)
+            if kategori == "bilangan":
+                hasil = konversi_bilangan(angka1_str, dari, ke)
+            elif kategori == "suhu":
+                hasil = konversi_suhu(angka1, dari, ke)
+            elif kategori == "uang":
+                hasil = konversi_mata_uang(angka1, dari, ke)
 
-    history.append(hasil)
+        # SIMPAN HISTORY
+        if hasil:
+            history.append(hasil)
 
-    return render_template("index.html",hasil=hasil,history=history )
+    return render_template(
+        "index.html",
+        hasil=hasil,
+        history=history
+    )
+
 
 if __name__ == "__main__":
-    app.run(debug=True)
+    port = int(os.environ.get("PORT", 5000))
+    app.run(host="0.0.0.0", port=port, debug=True)
